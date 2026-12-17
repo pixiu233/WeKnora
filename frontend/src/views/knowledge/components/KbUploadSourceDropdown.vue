@@ -62,6 +62,30 @@
         <div class="url-input-tip">{{ t('knowledgeBase.urlTip') }}</div>
       </div>
     </t-dialog>
+
+    <t-dialog
+      v-model:visible="batchVisible"
+      :header="t('knowledgeBase.batchImportURL')"
+      :confirm-btn="{ content: t('common.confirm'), disabled: !batch.urls.length || !!batch.invalid.length }"
+      :cancel-btn="{ content: t('common.cancel') }"
+      width="540px"
+      @confirm="confirmBatch"
+    >
+      <div class="url-import-form">
+        <div class="url-input-label">{{ t('knowledgeBase.batchUrlTip') }}</div>
+        <t-textarea
+          v-model="batchInput"
+          :autosize="{ minRows: 6, maxRows: 12 }"
+          :placeholder="'https://example.com/page-1\nhttps://example.com/page-2'"
+          :status="batch.invalid.length ? 'error' : 'default'"
+          :tips="batch.invalid.length ? t('knowledgeBase.batchInvalid', { lines: batch.invalid.join(', ') }) : ''"
+          autofocus
+        />
+        <div class="url-input-tip" aria-live="polite">
+          {{ t('knowledgeBase.batchCount', { count: batch.urls.length, duplicates: batch.duplicates }) }}
+        </div>
+      </div>
+    </t-dialog>
   </div>
 </template>
 
@@ -69,7 +93,8 @@
 import { ref, computed, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { AddIcon, FileAddIcon, UploadIcon, FolderAddIcon, LinkIcon, EditIcon } from 'tdesign-icons-vue-next'
+import { AddIcon, FileAddIcon, UploadIcon, FolderAddIcon, LinkIcon, ViewListIcon, EditIcon } from 'tdesign-icons-vue-next'
+import { parseBatchUrls } from '../utils/batchUrls'
 import { filterUploadFiles } from '../utils/uploadSources'
 
 const props = withDefaults(defineProps<{
@@ -96,6 +121,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   files: [files: File[]]
   url: [url: string]
+  urls: [urls: string[]]
   manual: []
 }>()
 
@@ -105,6 +131,16 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const folderInputRef = ref<HTMLInputElement | null>(null)
 const urlDialogVisible = ref(false)
 const urlInputValue = ref('')
+
+const batchVisible = ref(false)
+const batchInput = ref('')
+const batch = computed(() => parseBatchUrls(batchInput.value))
+
+const confirmBatch = () => {
+  if (!batch.value.urls.length || batch.value.invalid.length) return
+  batchVisible.value = false
+  emit('urls', batch.value.urls)
+}
 
 const tooltipText = computed(() => props.tooltip || t('knowledgeBase.addDocument'))
 
@@ -133,6 +169,11 @@ const dropdownOptions = computed(() => {
       value: 'importURL',
       prefixIcon: () => h(LinkIcon, sourceIconProps),
     },
+    {
+      content: t('knowledgeBase.batchImportURL'),
+      value: 'batchImportURL',
+      prefixIcon: () => h(ViewListIcon, sourceIconProps),
+    },
   ]
   if (props.includeManual) {
     options.push({
@@ -155,6 +196,10 @@ const handleActionSelect = (data: { value: string }) => {
     case 'importURL':
       urlInputValue.value = ''
       urlDialogVisible.value = true
+      break
+    case 'batchImportURL':
+      batchInput.value = ''
+      batchVisible.value = true
       break
     case 'manualCreate':
       emit('manual')

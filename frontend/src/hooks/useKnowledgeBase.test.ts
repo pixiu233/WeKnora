@@ -4,6 +4,7 @@ import test, { type TestContext } from 'node:test'
 import * as vue from 'vue'
 import * as pinia from 'pinia'
 import { fixture, flush } from '../test-utils/vueFixture.ts'
+import * as knowledgeFileListQuery from '../api/knowledge-base/knowledgeFileListQuery.ts'
 import * as knowledgeReadOptions from '../api/knowledge-base/knowledgeReadOptions.ts'
 
 type Request = {
@@ -27,7 +28,7 @@ function setup(t: TestContext) {
       }),
       put,
     },
-    './knowledgeFileListQuery': {},
+    './knowledgeFileListQuery': knowledgeFileListQuery,
     './knowledgeReadOptions': knowledgeReadOptions,
   })
   const stores = f.evaluate(readFileSync(new URL('../stores/knowledge.ts', import.meta.url), 'utf8'), { vue, pinia })
@@ -135,4 +136,24 @@ test('a rejected old metadata request leaves the current document intact', async
   await flush()
   assert.equal(hook.details.id, 'b')
   assert.equal(hook.details.title, 'b-current.pdf')
+})
+
+test('URL imports keep the full edited title in list and detail and preserve the source filename', async t => {
+  const { hook, metadata } = setup(t)
+  const data = [
+    { ...detail('a').data, type: 'file_url', file_name: 'visa.htm', title: '签证材料 2026.06' },
+    { ...detail('b').data, type: 'url', file_name: '', title: '报名指南 v2.1' },
+    { ...detail('c').data, type: 'file', title: 'other' },
+  ]
+  const loading = hook.getKnowled()
+  metadata[0].resolve({ data, total: data.length })
+  await loading
+  assert.deepEqual(Array.from(hook.cardList.value, (row: any) => row.file_name), [
+    data[0].title, data[1].title, 'c-current',
+  ])
+  assert.equal(hook.cardList.value[0].original_file_name, 'visa.htm')
+  hook.getCardDetails({ id: 'a' })
+  metadata[1].resolve({ success: true, data: data[0] })
+  await flush()
+  assert.equal(hook.details.title, data[0].title)
 })
