@@ -24,6 +24,7 @@ export interface UploadConfirmResult {
   tagIds?: string[]
   files?: File[]
   urls?: string[]
+  urlTitles?: Record<string, string>
   manual?: UploadConfirmManualSource
   reparse?: UploadConfirmReparseSource
   /**

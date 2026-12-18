@@ -267,6 +267,15 @@ export function isKnownPreviewableFile(fileName?: string, fileType?: string): bo
   return isKnownPreviewableExt(resolveFilePreviewExt(fileName, fileType))
 }
 
+// Imported HTML pages can have a filename without a retrievable file.
+export function resolveReferencePreviewMode(fileName: string, fileType: string, source: string): 'web' | 'file' | 'none' {
+  const web = /^https?:\/\//i.test(source)
+  const kind = resolvePreviewKind(resolveFilePreviewExt(fileName, fileType))
+  if (web && kind === 'html') return 'web'
+  if (fileName && kind !== 'unsupported') return 'file'
+  return web ? 'web' : 'none'
+}
+
 export function getPreviewMimeType(ext: string): string {
   return MIME_BY_EXT[ext?.toLowerCase()] || 'application/octet-stream'
 }

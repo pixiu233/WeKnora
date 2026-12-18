@@ -23,6 +23,7 @@
                       placement="bottom-left"
                       @files="appendFiles"
                       @url="appendUrl"
+                      @urls="appendUrls"
                     />
                   </div>
                 </div>
@@ -77,13 +78,12 @@
                   <p class="manual-source-meta">{{ t('uploadConfirm.reparseHint') }}</p>
                 </div>
                 <ul v-else-if="mode === 'file' && batchItemCount > 0" class="files-list">
-                  <li v-for="(url, index) in localUrls" :key="`url-${url}-${index}`" class="file-item">
+                  <li v-for="(url, index) in localUrls" :key="`url-${url}-${index}`" class="file-item url-item">
                     <span class="file-icon-wrap">
                       <t-icon name="link" class="file-icon" />
                     </span>
                     <div class="file-meta">
                       <span class="file-name" :title="url">{{ url }}</span>
-                      <span class="file-size">{{ t('uploadConfirm.urlItemLabel') }}</span>
                     </div>
                     <button
                       type="button"
@@ -93,6 +93,17 @@
                     >
                       <t-icon name="close" />
                     </button>
+                    <label class="url-title-input">
+                      <span>{{ t('uploadConfirm.urlTitle') }}</span>
+                      <t-input
+                        v-model="urlTitles[url]"
+                        size="small"
+                        clearable
+                        :maxlength="255"
+                        :title="urlTitles[url]"
+                        :placeholder="t(pendingTitles.has(url) ? 'uploadConfirm.urlTitleLoading' : 'uploadConfirm.urlTitleHint')"
+                      />
+                    </label>
                   </li>
                   <li v-for="(file, index) in localFiles" :key="`${file.name}-${index}`" class="file-item">
                     <span class="file-icon-wrap">
@@ -676,7 +687,8 @@ import { useEditorResourcesStore } from '@/stores/editorResources'
 import { useUIStore } from '@/stores/ui'
 import { formatFileSize, getFileIcon } from '@/utils/files'
 import { getUploadFileKey } from '../utils/uploadSources'
-import { listKnowledgeTags, mergeImageActions, fetchImageAttrSchema, FALLBACK_IMAGE_ATTR_SCHEMA, type ImageActionsConfig, type ImageAttrSchema } from '@/api/knowledge-base'
+import { useUrlTitles } from '../utils/useUrlTitles'
+import { previewURLTitle, listKnowledgeTags, mergeImageActions, fetchImageAttrSchema, FALLBACK_IMAGE_ATTR_SCHEMA, type ImageActionsConfig, type ImageAttrSchema } from '@/api/knowledge-base'
 import { imageAttrDisplay, imageAttrConditionDisplay } from '@/utils/imageAttrDisplay'
 import KbUploadSourceDropdown from './KbUploadSourceDropdown.vue'
 import ImagePipelineSettings from '../ImagePipelineSettings.vue'
@@ -822,6 +834,11 @@ const embeddingTakesImages = computed(() => {
 })
 const localFiles = ref<File[]>([])
 const localUrls = ref<string[]>([])
+const { titles: urlTitles, pending: pendingTitles } = useUrlTitles(
+  () => props.visible && props.mode === 'file' ? props.kbInfo?.id || '' : '',
+  () => localUrls.value,
+  previewURLTitle,
+)
 const availableTags = ref<Array<{ id: string; name: string }>>([])
 const selectedTagIds = ref<string[]>([])
 const tagsLoading = ref(false)
@@ -1573,6 +1590,13 @@ const appendUrl = (url: string) => {
   MessagePlugin.success(t('uploadConfirm.urlAdded'))
 }
 
+const appendUrls = (urls: string[]) => {
+  const combined = new Set([...localUrls.value, ...urls])
+  const count = combined.size - localUrls.value.length
+  localUrls.value = [...combined]
+  MessagePlugin.info(t('knowledgeBase.batchCount', { count, duplicates: urls.length - count }))
+}
+
 const removeUrl = (index: number) => {
   localUrls.value = localUrls.value.filter((_, i) => i !== index)
 }
@@ -1671,6 +1695,7 @@ const handleConfirm = () => {
       tagIds: [...selectedTagIds.value],
       files: [...localFiles.value],
       urls: [...localUrls.value],
+      urlTitles: { ...urlTitles },
       targetFolder: localTargetFolder.value,
     })
   }
@@ -2014,6 +2039,24 @@ const handleConfirm = () => {
 
   &:hover {
     background: var(--td-bg-color-container-hover);
+  }
+}
+
+.file-item.url-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  row-gap: 4px;
+  padding-bottom: 10px;
+
+  .url-title-input {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-sm);
+    min-width: 0;
   }
 }
 

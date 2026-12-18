@@ -1917,49 +1917,50 @@ const enqueueUploads = (
   });
 };
 
-const executeUrlImport = async (
-  url: string,
-  processConfig?: KnowledgeProcessOverrides,
-  tagIds?: string[],
-) => {
-  const targetKbId = kbId.value;
-  if (!targetKbId) {
-    MessagePlugin.error(t('error.missingKbId'));
-    return;
-  }
+const failedBatch = ref<{ kb: string; urls: string[]; config?: KnowledgeProcessOverrides; tags: string[]; titles: Record<string, string> }>();
+const showFailedBatch = ref(false);
 
-  const tagIdsToUpload = tagIds && tagIds.length > 0 ? [...tagIds] : undefined;
-  try {
-    const responseData: any = await createKnowledgeFromURL(targetKbId, {
-      url,
-      tag_ids: tagIdsToUpload,
-      process_config: processConfig,
-    });
-    window.dispatchEvent(new CustomEvent('knowledgeFileUploaded', {
-      detail: { kbId: targetKbId },
-    }));
-    const isSuccess = responseData?.success || responseData?.code === 200 || responseData?.status === 'success' || (!responseData?.error && responseData);
-    if (isSuccess) {
-      MessagePlugin.success(t('knowledgeBase.urlImportSuccess'));
-    } else {
-      let errorMessage = t('knowledgeBase.urlImportFailed');
-      if (responseData?.error?.message) {
-        errorMessage = responseData.error.message;
-      } else if (responseData?.message) {
-        errorMessage = responseData.message;
+const submitUrls = async (kb: string, urls: string[], config: KnowledgeProcessOverrides | undefined, tags: string[], titles: Record<string, string> = {}) => {
+  if (!kb) return MessagePlugin.error(t('error.missingKbId'));
+  const failed: string[] = [];
+  let duplicates = 0;
+  let errorMessage = '';
+  for (const url of urls) {
+    try {
+      const response: any = await createKnowledgeFromURL(kb, {
+        url, title: titles[url]?.trim() || undefined, tag_ids: tags.length ? tags : undefined, process_config: config,
+      });
+      if (!response || response.error || response.success === false || response.code === 'duplicate_url') {
+        throw response;
       }
-      if (responseData?.code === 'duplicate_url' || responseData?.error?.code === 'duplicate_url') {
-        errorMessage = t('knowledgeBase.urlExists');
+    } catch (error: any) {
+      const reason = error?.error ?? error;
+      if (error?.code === 'duplicate_url' || reason?.code === 'duplicate_url') duplicates++;
+      else {
+        failed.push(url);
+        errorMessage = reason?.message || t('knowledgeBase.urlImportFailed');
       }
-      MessagePlugin.error(errorMessage);
     }
-  } catch (error: any) {
-    let errorMessage = error?.error?.message || error?.message || t('knowledgeBase.urlImportFailed');
-    if (error?.code === 'duplicate_url') {
-      errorMessage = t('knowledgeBase.urlExists');
-    }
-    MessagePlugin.error(errorMessage);
   }
+  const count = urls.length - failed.length - duplicates;
+  if (count) window.dispatchEvent(new CustomEvent('knowledgeFileUploaded', { detail: { kbId: kb } }));
+  if (kb !== kbId.value) return;
+  if (urls.length === 1) {
+    if (count) MessagePlugin.success(t('knowledgeBase.urlImportSuccess'));
+    else MessagePlugin.error(duplicates ? t('knowledgeBase.urlExists') : errorMessage);
+  } else {
+    MessagePlugin.info(t('knowledgeBase.batchResult', { count, duplicates, failed: failed.length }));
+  }
+  if (failed.length) {
+    failedBatch.value = { kb, urls: failed, config, tags, titles };
+    showFailedBatch.value = true;
+  }
+};
+
+const retryFailedUrls = () => {
+  const batch = failedBatch.value;
+  showFailedBatch.value = false;
+  if (batch && batch.kb === kbId.value) submitUrls(batch.kb, batch.urls, batch.config, batch.tags, batch.titles);
 };
 
 const handleUploadConfirmResult = async (result: UploadConfirmResult) => {
@@ -1980,9 +1981,7 @@ const handleUploadConfirmResult = async (result: UploadConfirmResult) => {
     });
   }
 
-  for (const url of urls) {
-    await executeUrlImport(url, processConfig, tagIds);
-  }
+  if (urls.length) await submitUrls(kbId.value, urls, processConfig, tagIds, result.urlTitles);
 };
 
 const openUploadConfirmDialog = async (files: File[], urls: string[] = []) => {
@@ -2012,6 +2011,10 @@ const handleUploadSourceFiles = (files: File[]) => {
   if (!ensureDocumentKbReady()) return;
   if (files.length === 0) return;
   openUploadConfirmDialog(files);
+};
+
+const handleUploadSourceUrls = (urls: string[]) => {
+  if (ensureDocumentKbReady()) openUploadConfirmDialog([], urls);
 };
 
 const handleUploadSourceUrl = (url: string) => {
@@ -2749,7 +2752,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                       :supported-file-types="[...supportedFileTypes]" include-manual trigger-icon="add" :trigger-label="t('knowledgeBase.addDocument')"
                       trigger-class="content-bar-icon-btn" data-guide="kb-detail-add-doc"
                       :tooltip="t('knowledgeBase.addDocument')" placement="bottom-right" @files="handleUploadSourceFiles"
-                      @url="handleUploadSourceUrl" @manual="handleManualCreate" />
+                      @url="handleUploadSourceUrl" @urls="handleUploadSourceUrls" @manual="handleManualCreate" />
                   </div>
                 </div>
               </div>
@@ -2902,6 +2905,12 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
     :confirm-loading="batchTagging"
     @update:visible="batchTagDialogVisible = $event" @confirm="onBatchTagConfirm" />
 
+  <t-dialog v-model:visible="showFailedBatch" :header="t('knowledgeBase.urlImportFailed')"
+    :confirm-btn="t('common.retry')" :cancel-btn="t('common.cancel')" @confirm="retryFailedUrls">
+    <ul style="max-height: 40vh; overflow: auto; overflow-wrap: anywhere">
+      <li v-for="url in failedBatch?.urls" :key="url">{{ url }}</li>
+    </ul>
+  </t-dialog>
 </template>
 <style>
 /* 下拉菜单容器样式已统一至 @/assets/dropdown-menu.less */

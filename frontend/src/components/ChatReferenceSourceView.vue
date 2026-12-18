@@ -71,7 +71,7 @@ import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { useChatResourcesStore } from '@/stores/chatResources'
-import { isKnownPreviewableFile } from '@/utils/filePreview'
+import { resolveReferencePreviewMode } from '@/utils/filePreview'
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
 import {
   locatorPages,
@@ -173,10 +173,6 @@ const webQuote = computed(() => {
   const quote = locators.value.find((l) => l.quote)?.quote || chunkContent.value || props.target.content || ''
   return quote.replace(/\s+/g, ' ').trim().slice(0, 280)
 })
-
-function isWebUrl(value: string) {
-  return /^https?:\/\//i.test(value || '')
-}
 
 async function loadMeta(version: number) {
   meta.fileName = props.target.fileName || ''
@@ -306,9 +302,7 @@ function resolveMode(): Mode {
   const type = (meta.knowledgeType || meta.fileType || '').toLowerCase()
   if (type === 'faq' || props.target.chunkType === 'faq') return 'none'
   if (isManual.value) return 'file'
-  if (meta.fileName && isKnownPreviewableFile(meta.fileName, meta.fileType)) return 'file'
-  if (isWebUrl(meta.knowledgeSource)) return 'web'
-  return 'none'
+  return resolveReferencePreviewMode(meta.fileName, meta.fileType, meta.knowledgeSource)
 }
 
 function buildLocate(): SourceLocateRequest {

@@ -508,6 +508,31 @@ func (h *KnowledgeHandler) CreateKnowledgeFromFile(c *gin.Context) {
 	})
 }
 
+type titlePreviewRequest struct {
+	URL string `json:"url" binding:"required"`
+}
+
+// PreviewURLTitle resolves the suggested name without creating a knowledge record.
+func (h *KnowledgeHandler) PreviewURLTitle(c *gin.Context) {
+	kb, _, tenantID, _, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	var input titlePreviewRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.Error(errors.NewBadRequestError("URL is required"))
+		return
+	}
+	ctx := types.WithExecutionTenant(c.Request.Context(), tenantID)
+	title, err := h.kgService.PreviewURLTitle(ctx, kb, input.URL)
+	if err != nil {
+		c.Error(errors.NewBadRequestError("Unable to preview URL title"))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"title": title}})
+}
+
 // CreateKnowledgeFromURLRequest is the body of the URL import endpoint.
 type CreateKnowledgeFromURLRequest struct {
 	// Page or file URL to import.

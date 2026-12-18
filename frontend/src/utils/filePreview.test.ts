@@ -9,6 +9,7 @@ import {
   prettyPrintJson,
   resolveFilePreviewExt,
   resolvePreviewKind,
+  resolveReferencePreviewMode,
   shouldPrettyPrintJson,
   sniffPreview,
 } from './filePreview.ts'
@@ -183,4 +184,13 @@ test('recognizes named build files with no extension', () => {
     assert.equal(getHighlightLang(ext), name.toLowerCase())
   }
   assert.equal(resolveFilePreviewExt('notes'), '')
+})
+
+test('HTML citations open their source URL without requesting a stored file', () => {
+  assert.equal(resolveReferencePreviewMode('visa.htm', 'htm', 'http://example.org/visa.htm'), 'web')
+  assert.equal(resolveReferencePreviewMode('visa.HTML', '', 'https://example.org/visa.HTML'), 'web')
+  assert.equal(resolveReferencePreviewMode('', '', 'https://example.org/policy?id=1'), 'web')
+  assert.equal(resolveReferencePreviewMode('local.html', 'html', 'upload'), 'file')
+  assert.equal(resolveReferencePreviewMode('form.pdf', 'pdf', 'https://example.org/form.pdf'), 'file')
+  assert.equal(resolveReferencePreviewMode('', '', 'javascript:void(0)'), 'none')
 })

@@ -321,6 +321,42 @@ func isFileURL(rawURL, fileName, fileType string) bool {
 	return fileName != "" || fileType != ""
 }
 
+// PreviewURLTitle uses the same URL parser as ingestion, without scheduling indexing.
+func (s *knowledgeService) PreviewURLTitle(ctx context.Context, kb *types.KnowledgeBase, rawURL string) (string, error) {
+	if !isValidURL(rawURL) || !secutils.IsValidURL(rawURL) || secutils.ValidateURLForSSRF(rawURL) != nil {
+		return "", ErrInvalidURL
+	}
+	if isFileURL(rawURL, "", "") {
+		return extractFileNameFromURL(rawURL), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	engine := kb.ChunkingConfig.ResolveParserEngine("url")
+	overrides, err := MergeParserEngineOverrides(s.getParserEngineOverridesFromContext(ctx), nil)
+	if err != nil {
+		return "", err
+	}
+	applyParserRuleOverrides(overrides, kb.ChunkingConfig, "html")
+	if err := validateParserEngineOverrideURLs(overrides); err != nil {
+		return "", err
+	}
+	reader := s.resolveDocReader(ctx, engine, "html", true, overrides)
+	if reader == nil {
+		return "", errors.New("no web reader available")
+	}
+	result, err := reader.Read(ctx, &types.ReadRequest{
+		URL: rawURL, ParserEngine: engine, ParserEngineOverrides: overrides,
+	})
+	if err != nil || result == nil || result.Error != "" {
+		return "", errors.New("web title unavailable")
+	}
+	title := strings.TrimSpace(result.Metadata["title"])
+	if runes := []rune(title); len(runes) > 255 {
+		title = string(runes[:255])
+	}
+	return title, nil
+}
+
 func (s *knowledgeService) CreateKnowledgeFromURL(ctx context.Context,
 	kbID string, rawURL string, fileName string, fileType string, enableMultimodel *bool,
 	title string, tagIDs []string, channel string,
